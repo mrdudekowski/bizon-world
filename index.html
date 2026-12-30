@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101720">
+  <meta name="description" content="Рассмотрите BIZON DSR158 в 3D. Меняйте ракурс, изучайте рисунок протектора и переключайтесь между снегом, грязью, песком и мокрым шоссе.">
+  <title>BIZON DSR158 — 3D-обзор</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="preload" href="./cover.webp" as="image" media="(min-aspect-ratio: 1/1)">
+  <link rel="preload" href="./portrait.webp" as="image" media="(max-aspect-ratio: 1/1)">
+  <script type="module" src="./src/main.ts"></script>
+</head>
+<body>
+<main data-state="loading">
+  <div class="stage">
+    <canvas aria-label="BIZON DSR158. Вращайте перетаскиванием или стрелками. Изменяйте масштаб колесом над шиной или двумя пальцами." role="group" tabindex="0"></canvas>
+    <svg id="ring" aria-label="Вращение колеса по оси" role="group" tabindex="0" preserveAspectRatio="none">
+      <ellipse data-spin-ring-hit />
+    </svg>
+    <picture><source media="(max-aspect-ratio: 1/1)" srcset="./portrait.webp"><img class="cover" src="./cover.webp" alt="Грузовая шина BIZON DSR158 на снежном перевале"></picture>
+  </div>
+  <header>
+    <img class="brand" src="./bizon.svg" alt="BIZON">
+    <h1>DSR158 <span>12.00R20</span></h1>
+    <button id="specs" type="button" aria-label="Характеристики" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5v.3"/></svg>
+      <span>Характеристики</span>
+    </button>
+    <button id="fullscreen" aria-label="На весь экран">
+      <svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+    </button>
+  </header>
+  <div class="tools" role="group" aria-label="Управление шиной">
+    <button id="overall" aria-pressed="true" aria-label="Общий вид">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".6"/></svg>
+    </button>
+    <button id="macro" aria-pressed="false" aria-label="Протектор">
+      <svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M12 2v20M5 6l7 4 7-4M5 12l7 4 7-4M5 18l6 3.5M19 18l-6 3.5"/></svg>
+    </button>
+    <button id="plus" aria-label="Приблизить">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7.5 10.5h6m-3-3v6"/></svg>
+    </button>
+    <button id="minus" aria-label="Отдалить">
+      <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5M7.5 10.5h6"/></svg>
+    </button>
+    <button id="reset" aria-label="Исходный ракурс">
+      <svg viewBox="0 0 24 24"><path d="M4 10a8.2 8.2 0 1 1 1 7M4 4v6h6"/></svg>
+    </button>
+  </div>
+  <aside class="help">
+    <button id="auto" aria-label="Автовращение" aria-pressed="false">
+      <svg viewBox="0 0 24 24"><path d="M8 7C4 7.6 2 9.6 2 12s4 5 10 5 10-2.5 10-5c0-1.8-1.8-3.5-4.5-4.3M9 4 12 7 9 10"/></svg>
+      <span>Автовращение</span>
+    </button>
+  </aside>
+  <section class="landscapes" aria-label="Выбор ландшафта">
+    <button data-kind="snow" aria-pressed="true"><img src="./thumbs/snow.webp" alt=""><span>Снег</span></button>
+    <button data-kind="mud" aria-pressed="false"><img src="./thumbs/mud.webp" alt=""><span>Грязь</span></button>
+    <button data-kind="sand" aria-pressed="false"><img src="./thumbs/sand.webp" alt=""><span>Песок</span></button>
+    <button data-kind="road" aria-pressed="false"><img src="./thumbs/road.webp" alt=""><span>Шоссе</span></button>
+  </section>
+  <div class="notice" role="status"><span id="status">Загрузка 3D</span><button id="retry" hidden>Повторить</button></div>
+  <dialog aria-labelledby="detail-name">
+    <button id="close" aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+    <h2 id="detail-name">BIZON DSR158</h2>
+    <dl>
+      <dt>Типоразмер</dt><dd>12.00R20</dd>
+      <dt>Наружный диаметр</dt><dd>1 125 мм</dd>
+      <dt>Ширина профиля</dt><dd>315 мм</dd>
+      <dt>Глубина протектора</dt><dd>18 мм</dd>
+      <dt>Индекс нагрузки</dt><dd>156 / 153</dd>
+      <dt>Индекс скорости</dt><dd>J</dd>
+      <dt>Применение</dt><dd>Магистральное</dd>
+    </dl>
+    <p>Потяните за шину для обзора, за кольцо — для вращения по оси. В режиме «Протектор» ведите вверх или вниз. Для увеличения разведите два пальца или прокрутите колесо мыши над шиной.</p>
+    <small>Ландшафты служат для демонстрации модели.</small>
+  </dialog>
+</main>
+</body>
+</html>

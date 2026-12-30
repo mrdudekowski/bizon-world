@@ -1,7 +1,8 @@
 import { BoxGeometry, Group, Mesh, MeshBasicMaterial, PerspectiveCamera, TorusGeometry } from "three";
+
 import { describe, expect, it } from "vitest";
 
-import { projectedTireEllipse, ringAngleDelta } from "./tireSpinRing";
+import { projectedTireEllipse, ringAngleDelta, wheelDelta } from "./tireSpinRing";
 
 describe("projectedTireEllipse", () => {
   it("projects the tire bounds into screen pixels with the requested margin", () => {
@@ -66,6 +67,11 @@ describe("projectedTireEllipse", () => {
 });
 
 describe("ringAngleDelta", () => {
+  it("follows a clockwise drag on either face of the wheel",()=>{
+    const clockwise=ringAngleDelta(0,0,50,60,{x:50,y:0},{x:0,y:60});
+    expect(wheelDelta(clockwise,3)).toBeCloseTo(-Math.PI/2);
+    expect(wheelDelta(clockwise,-3)).toBeCloseTo(Math.PI/2);
+  });
   it("converts tangent movement around an ellipse to signed radians", () => {
     expect(ringAngleDelta(100, 100, 40, 80, { x: 140, y: 100 }, { x: 100, y: 180 }))
       .toBeCloseTo(Math.PI / 2, 8);

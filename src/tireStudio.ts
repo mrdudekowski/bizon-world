@@ -85,8 +85,9 @@ export function createWheelFinishTextures() {
   // One wheel face, 560 mm across. Keep abrasion aligned with the actual
   // 125 mm bolt circle radius and the 267 mm lip as the wheel spins.
   const scale = size / 560;
+  const contexts = [colorContext, surfaceContext];
   function scuff(x: number, y: number, radius: number, angle: number, span: number, width: number, strength: number) {
-    for (const ctx of [colorContext, surfaceContext]) {
+    for (const ctx of contexts) {
       ctx.strokeStyle = ctx === colorContext
         ? `rgba(65,53,45,${strength})` : `rgba(255,255,255,${strength * 2.8})`;
       ctx.lineWidth = width * scale;

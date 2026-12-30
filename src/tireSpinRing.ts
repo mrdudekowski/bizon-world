@@ -80,6 +80,11 @@ export function projectedTireEllipse(
   };
 }
 
+/** Pixel Y points down. Seen from behind, the rotation axis reverses too. */
+export function wheelDelta(screenDelta:number, cameraZ:number) {
+  return cameraZ>=0 ? -screenDelta : screenDelta;
+}
+
 /** Returns the shortest signed angular movement between two points on an ellipse. */
 export function ringAngleDelta(
   cx: number,

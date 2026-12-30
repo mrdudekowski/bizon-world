@@ -7,15 +7,21 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import {
   applyTreadRotation, applyWheelFinish, createWheelFinishTextures, instanceRepeats, studioTexture, studioReflections,
 } from "./tireStudio";
-import { projectedTireEllipse, ringAngleDelta } from "./tireSpinRing";
+import { projectedTireEllipse, ringAngleDelta, wheelDelta } from "./tireSpinRing";
+import { createCoating } from "./coating";
+import { footprint, type Kind } from "./land";
+import { landscape, loadLandscape } from "./world";
 import { setWinterAnisotropy, winterScene } from "./tireWinter";
 import { stepTreadMotion } from "./tireMotion";
 import { clampTireZoom, safeTireRadius } from "./tireZoom";
-import { clampOrbitElevation, DEFAULT_ORBIT_ELEVATION, tireOrbitPosition } from "./tireOrbit";
+import { clampOrbitElevation, tireOrbitPosition } from "./tireOrbit";
 
 export type TireViewer = {
   setActive(value: boolean): void;
   setMacro(value: boolean): void;
+  setWorld(kind: Kind): Promise<void>;
+  setAuto(value: boolean): void;
+  reset(): void;
   zoomOverall(direction: number): void;
   dispose(): void;
 };
@@ -25,9 +31,10 @@ export async function createTireViewer(
   ring: SVGSVGElement,
   signal: AbortSignal,
   onError: () => void,
+  initialWorld: Kind = "snow",
 ): Promise<TireViewer> {
   async function asset(name: string) {
-    const response = await fetch(`/models/${name}`, { signal });
+    const response = await fetch(`./models/${name}`, { signal });
     if (!response.ok) throw new Error(`Cannot load ${name}`);
     return response;
   }
@@ -36,13 +43,19 @@ export async function createTireViewer(
     return studioTexture(await response.blob(), tile);
   }
   // Decode each image as soon as its bytes arrive, in parallel with GLTF parsing.
-  const [{ scene: tire }, grain, snowColor, snowNormals, snowRough] = await Promise.all([
+  const compact = canvas.clientWidth < 500 || navigator.hardwareConcurrency <= 4;
+  const [{ scene: tire }, grain, snowColor, snowNormals, snowRough, firstLandscape] = await Promise.all([
     asset("truck-1200r20.glb").then(r => r.arrayBuffer()).then(bytes => new GLTFLoader().parseAsync(bytes, "")),
     loadMap("truck-rubber.png"), loadMap("truck-snow.webp", false),
-    loadMap("truck-snow-normal.webp"), loadMap("truck-snow-rough.webp"),
+    loadMap("truck-snow-normal.webp"), loadMap("truck-snow-rough.webp"), loadLandscape(initialWorld,compact,signal),
   ]);
   signal.throwIfAborted();
   const batches = instanceRepeats(tire);
+  let coating: ReturnType<typeof createCoating> | undefined;
+  let world: ReturnType<typeof landscape> | undefined;
+  let pending: AbortController | undefined;
+  let track: ReturnType<typeof footprint>;
+  let autoOrbit=false;
   let wheelFinish: ReturnType<typeof createWheelFinishTextures> | undefined;
   let winter: ReturnType<typeof winterScene>;
   const cleanup = new AbortController();
@@ -52,7 +65,7 @@ export async function createTireViewer(
     if (child instanceof Mesh) meshes.add(child);
   });
   const scene = new Scene();
-  const camera = new PerspectiveCamera(24, 1, .05, 8);
+  const camera = new PerspectiveCamera(24, 1, .05, 150);
   const key = new DirectionalLight(0xfff5e9, 2.35);
   const fill = new DirectionalLight(0xecf1ff, .31);
   const rim = new DirectionalLight(0xcfe3ff, 1.85);
@@ -69,7 +82,9 @@ export async function createTireViewer(
   let drag: { id: number; x: number; y: number; time: number; speed: number } | null = null;
   let ringDrag: { id: number; point: { x: number; y: number }; time: number; speed: number } | null = null;
   let azimuth = -.66;
-  let elevation = DEFAULT_ORBIT_ELEVATION;
+  const initialPitch=.061;
+  const radius=4.28;
+  let elevation = initialPitch;
   let velocity = 0;
   let macro = false;
   let zoom = 0;
@@ -96,7 +111,7 @@ export async function createTireViewer(
   }
 
   function changeZoom(delta: number) {
-    overallTarget = clampTireZoom(overallTarget + delta, macro ? 1.29 : 3.1, minimumRadius());
+    overallTarget = clampTireZoom(overallTarget + delta, macro ? Math.hypot(1.29, .38) : radius, minimumRadius());
     schedule();
   }
 
@@ -139,17 +154,31 @@ export async function createTireViewer(
     cancelAnimationFrame(frame);
     cleanup.abort();
     resize.disconnect();
+    coating?.dispose();
     ringGeometry.dispose();
     ringMaterial.dispose();
     for (const geometry of new Set([...meshes].map((mesh) => mesh.geometry))) geometry.dispose();
     for (const material of new Set([...meshes].flatMap((mesh) => mesh.material))) material.dispose();
     for (const batch of batches) batch.dispose();
+    pending?.abort();
+    world?.dispose();
+    track?.dispose();
     grain?.dispose();
     wheelFinish?.colorMap.dispose();
     wheelFinish?.surfaceMap.dispose();
     winter?.dispose();
     key.shadow.dispose();
     renderer?.dispose();
+  }
+
+  function showLandscape(maps: Awaited<ReturnType<typeof loadLandscape>>) {
+    const next=landscape(maps,compact,track,snowColor,snowNormals,snowRough);
+    world?.dispose();
+    world=next;
+    world.attach(scene,key,fill,rim);
+    coating?.set(maps.kind);
+    canvas.dataset.world=maps.kind;
+    schedule();
   }
 
   function schedule() {
@@ -162,7 +191,7 @@ export async function createTireViewer(
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, width < 500 ? 1.25 : 1.75, 1400 / Math.max(width, height)));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    overallTarget = clampTireZoom(overallTarget, macro ? 1.29 : 3.1, minimumRadius());
+    overallTarget = clampTireZoom(overallTarget, macro ? Math.hypot(1.29, .38) : radius, minimumRadius());
     schedule();
   }
 
@@ -170,8 +199,8 @@ export async function createTireViewer(
     frame = 0;
     const dt = lastTime ? Math.min((time - lastTime) / 1000, .1) : 0;
     lastTime = time;
-    const auto = !hover && !focused && !drag && !ringDrag && !macro && !touchPoints.size;
-    velocity = drag || ringDrag ? 0 : MathUtils.damp(velocity, auto ? -.105 : 0, 9, dt);
+    const auto = autoOrbit && !drag && !ringDrag && !macro && !touchPoints.size;
+    velocity = drag || ringDrag ? 0 : MathUtils.damp(velocity, auto ? -.13 : 0, 9, dt);
     if (Math.abs(velocity) < .002) velocity = 0;
     azimuth += velocity * dt;
     zoom = MathUtils.damp(zoom, macro ? 1 : 0, 5.2, dt);
@@ -200,11 +229,11 @@ export async function createTireViewer(
       key.position.y = MathUtils.lerp(3.25, 4.1, t);
       renderer.shadowMap.needsUpdate = true;
     }
-    const distance = Math.max(minimumRadius(), MathUtils.lerp(Math.hypot(3.1, .91), Math.hypot(1.29, .38), t) * Math.exp(-overallZoom));
+    const distance = Math.max(minimumRadius(), MathUtils.lerp(radius, Math.hypot(1.29, .38), t) * Math.exp(-overallZoom));
     const pitch = MathUtils.lerp(elevation, Math.atan2(.38, 1.29), t);
     camera.position.set(...tireOrbitPosition(angle, pitch, distance));
-    camera.lookAt(.048 * (1-t), -.047 * (1-t), 0);
-    camera.zoom = MathUtils.lerp(Math.min(1, camera.aspect), Math.min(1.24, camera.aspect * 1.03), t);
+    camera.lookAt(0, -.042 * (1-t), 0);
+    camera.zoom = MathUtils.lerp(Math.min(1, camera.aspect * 1.18), Math.min(1.24, camera.aspect * 1.03), t);
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     const opacityTarget = ringDrag ? .68 : ring.dataset.hover === "true" || focused ? .62 : 0;
@@ -221,14 +250,18 @@ export async function createTireViewer(
       ringHit.setAttribute("rx", String(projection.rx));
       ringHit.setAttribute("ry", String(projection.ry));
     }
-    winter.update(dt, t, canvas.height * camera.projectionMatrix.elements[5] * .5, camera.position.length());
+    const pixels=canvas.height*camera.projectionMatrix.elements[5]*.5;
+    winter.update(dt, t, pixels, camera.position.length());
+    winter.flakes.visible = world?.kind==="snow" && t<.92;
+    world?.update(dt,t,pixels);
     try {
       renderer.render(scene, camera);
-    } catch {
+    } catch (error) {
+      console.error(error);
       onError();
       return;
     }
-    if (treadIdle || (!macro && !ringDrag) || velocity || zoom !== (macro ? 1 : 0) || overallZoom !== overallTarget || treadRotation !== treadTarget || treadSpin || treadSpeed) schedule();
+    if (treadIdle || !macro || velocity || zoom !== (macro ? 1 : 0) || overallZoom !== overallTarget || treadRotation !== treadTarget || treadSpin || treadSpeed) schedule();
   }
 
   function rotate(delta: number) {
@@ -272,7 +305,7 @@ export async function createTireViewer(
     const ry = Number(ringHit.getAttribute("ry"));
     const cx = Number(ringHit.getAttribute("cx"));
     const cy = Number(ringHit.getAttribute("cy"));
-    const delta = ringAngleDelta(cx, cy, rx, ry, ringDrag.point, point);
+    const delta = wheelDelta(ringAngleDelta(cx, cy, rx, ry, ringDrag.point, point),camera.position.z);
     const now = performance.now();
     const elapsed = Math.max(8, now - ringDrag.time);
     const speed = delta * 1000 / elapsed;
@@ -323,14 +356,15 @@ export async function createTireViewer(
   try {
     signal.throwIfAborted();
     if (!meshes.size) throw new Error("Empty tire model");
-    const compact = canvas.clientWidth < 500 || navigator.hardwareConcurrency <= 4;
     winter = winterScene(snowColor, snowNormals, snowRough, compact);
-    scene.add(winter.bed, winter.flakes);
+    scene.add(winter.flakes);
     signal.throwIfAborted();
     const context = canvas.getContext("webgl2");
     if (!context || context.isContextLost()) throw new Error("WebGL unavailable");
     renderer = new WebGLRenderer({ canvas, context, alpha: true, antialias: true });
-    renderer.debug.onShaderError = () => { throw new Error("Shader compilation failed"); };
+    renderer.debug.onShaderError = (gl,program,vert,frag) => {
+      throw new Error([gl.getShaderInfoLog(vert), gl.getShaderInfoLog(frag), gl.getProgramInfoLog(program)].join(" "));
+    };
     renderer.toneMapping = ACESFilmicToneMapping;
     const environment = studioReflections(renderer, compact);
     scene.environment = environment.texture;
@@ -413,6 +447,11 @@ export async function createTireViewer(
         }
       }
     }
+    coating=createCoating(meshes);
+    const block=[...meshes].find(m=>m.material instanceof MeshStandardMaterial && m.material.name==="Tread");
+    if(!block) throw Error("Missing tread");
+    track=footprint(block.geometry);
+    showLandscape(firstLandscape);
     resizeCanvas();
     resize.observe(canvas);
     ring.addEventListener("pointerdown", startRingDrag, options);
@@ -434,7 +473,7 @@ export async function createTireViewer(
     ring.addEventListener("keydown", (event) => {
       if (macro || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
       event.preventDefault();
-      treadTarget += event.key === "ArrowLeft" ? -.15 : .15;
+      treadTarget += wheelDelta(event.key === "ArrowLeft" ? -.15 : .15,camera.position.z);
       schedule();
     }, options);
     canvas.addEventListener("pointerenter", (event) => {
@@ -518,6 +557,27 @@ export async function createTireViewer(
   }
 
   return {
+    async setWorld(kind) {
+      pending?.abort();
+      if (world?.kind===kind) return;
+      const request=new AbortController();
+      pending=request;
+      const maps=await loadLandscape(kind,compact,request.signal);
+      if(request.signal.aborted){ maps.dispose(); return; }
+      showLandscape(maps);
+    },
+    reset() {
+      azimuth=-.66;
+      elevation=initialPitch;
+      treadSpin=treadSpeed=treadRotation=treadTarget=velocity=overallTarget=0;
+      autoOrbit=false;
+      macro=false;
+      schedule();
+    },
+    setAuto(value) {
+      autoOrbit=value;
+      schedule();
+    },
     setActive(value) {
       active = value;
       if (!value) {
